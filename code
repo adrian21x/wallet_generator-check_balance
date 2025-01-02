@@ -1,0 +1,64 @@
+from flask import Flask, request, jsonify
+import requests
+import time
+
+app = Flask(__name__)
+
+# Cache simplu pentru a salva răspunsurile
+cache = {}
+
+# URL-ul Infura (Ethereum Mainnet)
+INFURA_URL = 'https://mainnet.infura.io/v3/YOUR_INFURA_PROJECT_ID'  # Înlocuiește cu ID-ul tău Infura
+
+# Funcție pentru a verifica dacă răspunsul există în cache
+def get_from_cache(key):
+    current_time = time.time()
+    if key in cache:
+        cache_time, cached_data = cache[key]
+        # Verificăm dacă răspunsul este încă valid (e.g. 60 secunde)
+        if current_time - cache_time < 60:
+            return cached_data
+    return None
+
+# Funcție pentru a salva în cache
+def save_to_cache(key, data):
+    cache[key] = (time.time(), data)
+
+@app.route('/proxy', methods=['POST'])
+def proxy():
+    try:
+        # Extragem datele din cererea HTTP
+        json_data = request.get_json()
+
+        # Exemplu de utilizare Infura pentru a obține balanța unui cont
+        method = json_data.get("method")
+        params = json_data.get("params")
+
+        # Dacă avem deja cache pentru acest apel, returnăm răspunsul
+        cache_key = f"{method}-{str(params)}"
+        cached_response = get_from_cache(cache_key)
+        if cached_response:
+            return jsonify(cached_response)
+
+        # Dacă nu avem cache, trimitem cererea la Infura
+        infura_payload = {
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params,
+            "id": 1
+        }
+
+        # Trimitem cererea la Infura
+        response = requests.post(INFURA_URL, json=infura_payload)
+        response_data = response.json()
+
+        # Salvăm răspunsul în cache
+        save_to_cache(cache_key, response_data)
+
+        return jsonify(response_data)
+
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+if __name__ == '__main__':
+    app.run(debug=True, port=5000)
